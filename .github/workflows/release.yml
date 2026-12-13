@@ -1,0 +1,46 @@
+name: release
+on:
+  release:
+    types: [published]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - {goos: linux, goarch: amd64, ext: ""}
+          - {goos: darwin, goarch: arm64, ext: ""}
+          - {goos: windows, goarch: amd64, ext: ".exe"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.24"
+      - name: Build the binary
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: go build -ldflags "-X main.version=${{ github.event.release.tag_name }}" -o quill-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: quill-${{ matrix.goos }}
+          path: quill-*
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Check the Linux binary reports the release tag
+        run: chmod +x dist/quill-linux-amd64 && dist/quill-linux-amd64 --version | grep "$TAG"
+      - name: Write the checksums
+        run: cd dist && sha256sum quill-* > SHA256SUMS
+      - name: Attach the files to the release
+        run: gh release upload "$TAG" dist/* --repo ${{ github.repository }}
